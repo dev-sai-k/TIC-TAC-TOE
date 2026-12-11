@@ -1,458 +1,51 @@
-(() => {
-  "use strict";
-
-  const WIN_COMBOS = [
-    [0, 1, 2],
-    [3, 4, 5],
-    [6, 7, 8],
-    [0, 3, 6],
-    [1, 4, 7],
-    [2, 5, 8],
-    [0, 4, 8],
-    [2, 4, 6],
-  ];
-
-  // Centers of each cell in the 300x300 SVG overlay coordinate space
-  const CELL_CENTERS = [
-    { x: 46, y: 46 },
-    { x: 150, y: 46 },
-    { x: 254, y: 46 },
-    { x: 46, y: 150 },
-    { x: 150, y: 150 },
-    { x: 254, y: 150 },
-    { x: 46, y: 254 },
-    { x: 150, y: 254 },
-    { x: 254, y: 254 },
-  ];
-
-  const state = {
-    board: Array(9).fill(null),
-    currentTurn: "X",
-    mode: "ai", // "ai" | "pvp"
-    difficulty: "hard", // "easy" | "medium" | "hard"
-    humanSide: "X",
-    isGameOver: false,
-    isAiThinking: false,
-    soundEnabled: true,
-    scores: { X: 0, O: 0, draw: 0 },
-    aiTimerId: null,
-  };
-
-  const elements = {
-    cells: Array.from(document.querySelectorAll(".cell")),
-    modeBtns: Array.from(document.querySelectorAll(".seg-btn")),
-    sideBtns: Array.from(document.querySelectorAll(".mini-btn")),
-    aiOptions: document.getElementById("aiOptions"),
-    difficultySelect: document.getElementById("difficultySelect"),
-    soundToggle: document.getElementById("soundToggle"),
-    statusBanner: document.getElementById("statusBanner"),
-    scoreX: document.getElementById("scoreX"),
-    scoreO: document.getElementById("scoreO"),
-    scoreDraw: document.getElementById("scoreDraw"),
-    labelX: document.getElementById("labelX"),
-    labelO: document.getElementById("labelO"),
-    cardX: document.getElementById("cardX"),
-    cardO: document.getElementById("cardO"),
-    winLine: document.getElementById("winLine"),
-    newRoundBtn: document.getElementById("newRoundBtn"),
-    resetScoresBtn: document.getElementById("resetScoresBtn"),
-  };
-
-  let audioCtx = null;
-
-  function playTone(freq, duration = 0.08, type = "sine", delay = 0) {
-    if (!state.soundEnabled) return;
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-
-    if (!audioCtx) {
-      audioCtx = new AudioContextClass();
-    }
-    if (audioCtx.state === "suspended") {
-      audioCtx.resume().catch(() => {});
-    }
-
-    const startTime = audioCtx.currentTime + delay;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, startTime);
-
-    gain.gain.setValueAtTime(0.08, startTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, startTime + duration);
-
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-    osc.start(startTime);
-    osc.stop(startTime + duration);
-  }
-
-  function playMoveSound(mark) {
-    playTone(mark === "X" ? 440 : 340, 0.07, "triangle");
-  }
-
-  function playWinSound() {
-    playTone(523.25, 0.1, "triangle", 0);
-    playTone(659.25, 0.1, "triangle", 0.09);
-    playTone(783.99, 0.18, "triangle", 0.18);
-  }
-
-  function playDrawSound() {
-    playTone(300, 0.1, "sine", 0);
-    playTone(260, 0.14, "sine", 0.1);
-  }
-
-  function getAiSide() {
-    return state.humanSide === "X" ? "O" : "X";
-  }
-
-  function createMarkSvg(mark) {
-    const svgNS = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(svgNS, "svg");
-    svg.setAttribute("viewBox", "0 0 100 100");
-    svg.setAttribute("aria-hidden", "true");
-    svg.classList.add("mark", mark === "X" ? "mark-x" : "mark-o");
-
-    if (mark === "X") {
-      const l1 = document.createElementNS(svgNS, "line");
-      l1.setAttribute("x1", "20");
-      l1.setAttribute("y1", "20");
-      l1.setAttribute("x2", "80");
-      l1.setAttribute("y2", "80");
-
-      const l2 = document.createElementNS(svgNS, "line");
-      l2.setAttribute("x1", "80");
-      l2.setAttribute("y1", "20");
-      l2.setAttribute("x2", "20");
-      l2.setAttribute("y2", "80");
-
-      svg.append(l1, l2);
-    } else {
-      const circle = document.createElementNS(svgNS, "circle");
-      circle.setAttribute("cx", "50");
-      circle.setAttribute("cy", "50");
-      circle.setAttribute("r", "32");
-      svg.appendChild(circle);
-    }
-
-    return svg;
-  }
-
-  function findWinner(board) {
-    for (const combo of WIN_COMBOS) {
-      const [a, b, c] = combo;
-      if (board[a] && board[a] === board[b] && board[a] === board[c]) {
-        return { winner: board[a], combo };
-      }
-    }
-    return null;
-  }
-
-  function getEmptyIndices(board) {
-    const empty = [];
-    for (let i = 0; i < board.length; i++) {
-      if (board[i] === null) empty.push(i);
-    }
-    return empty;
-  }
-
-  function minimax(board, depth, isMaximizing, aiMark, humanMark, alpha, beta) {
-    const result = findWinner(board);
-    if (result) {
-      return result.winner === aiMark ? 10 - depth : depth - 10;
-    }
-    const empty = getEmptyIndices(board);
-    if (empty.length === 0) return 0;
-
-    if (isMaximizing) {
-      let best = -Infinity;
-      for (const idx of empty) {
-        board[idx] = aiMark;
-        const score = minimax(board, depth + 1, false, aiMark, humanMark, alpha, beta);
-        board[idx] = null;
-        best = Math.max(best, score);
-        alpha = Math.max(alpha, best);
-        if (beta <= alpha) break;
-      }
-      return best;
-    }
-
-    let best = Infinity;
-    for (const idx of empty) {
-      board[idx] = humanMark;
-      const score = minimax(board, depth + 1, true, aiMark, humanMark, alpha, beta);
-      board[idx] = null;
-      best = Math.min(best, score);
-      beta = Math.min(beta, best);
-      if (beta <= alpha) break;
-    }
-    return best;
-  }
-
-  function pickBestAiMove(board, aiMark) {
-    const humanMark = aiMark === "X" ? "O" : "X";
-    const empty = getEmptyIndices(board);
-
-    // First move shortcut: center or corner keeps games snappy and varied
-    if (empty.length === 9) {
-      const openings = [0, 2, 4, 6, 8];
-      return openings[Math.floor(Math.random() * openings.length)];
-    }
-
-    let bestScore = -Infinity;
-    let bestMoves = [];
-
-    for (const idx of empty) {
-      board[idx] = aiMark;
-      const score = minimax(board, 0, false, aiMark, humanMark, -Infinity, Infinity);
-      board[idx] = null;
-
-      if (score > bestScore) {
-        bestScore = score;
-        bestMoves = [idx];
-      } else if (score === bestScore) {
-        bestMoves.push(idx);
-      }
-    }
-
-    return bestMoves[Math.floor(Math.random() * bestMoves.length)];
-  }
-
-  function chooseAiMove() {
-    const empty = getEmptyIndices(state.board);
-    if (empty.length === 0) return -1;
-
-    if (state.difficulty === "easy") {
-      return empty[Math.floor(Math.random() * empty.length)];
-    }
-
-    if (state.difficulty === "medium" && Math.random() < 0.4) {
-      return empty[Math.floor(Math.random() * empty.length)];
-    }
-
-    return pickBestAiMove([...state.board], getAiSide());
-  }
-
-  function drawWinLine(combo) {
-    const start = CELL_CENTERS[combo[0]];
-    const end = CELL_CENTERS[combo[2]];
-    const length = Math.hypot(end.x - start.x, end.y - start.y);
-
-    const line = elements.winLine;
-    line.setAttribute("x1", String(start.x));
-    line.setAttribute("y1", String(start.y));
-    line.setAttribute("x2", String(end.x));
-    line.setAttribute("y2", String(end.y));
-    line.style.strokeDasharray = String(length);
-    line.style.strokeDashoffset = String(length);
-    line.classList.remove("visible");
-
-    // Force layout before triggering transition
-    void line.getBoundingClientRect();
-    line.classList.add("visible");
-    line.style.strokeDashoffset = "0";
-  }
-
-  function clearWinLine() {
-    const line = elements.winLine;
-    line.classList.remove("visible");
-    line.style.strokeDasharray = "";
-    line.style.strokeDashoffset = "";
-  }
-
-  function updateScoreLabels() {
-    if (state.mode === "pvp") {
-      elements.labelX.textContent = "Player X";
-      elements.labelO.textContent = "Player O";
-    } else if (state.humanSide === "X") {
-      elements.labelX.textContent = "You (X)";
-      elements.labelO.textContent = "CPU (O)";
-    } else {
-      elements.labelX.textContent = "CPU (X)";
-      elements.labelO.textContent = "You (O)";
-    }
-
-    elements.scoreX.textContent = String(state.scores.X);
-    elements.scoreO.textContent = String(state.scores.O);
-    elements.scoreDraw.textContent = String(state.scores.draw);
-  }
-
-  function updateTurnIndicators() {
-    elements.cardX.classList.toggle("active-turn", !state.isGameOver && state.currentTurn === "X");
-    elements.cardO.classList.toggle("active-turn", !state.isGameOver && state.currentTurn === "O");
-  }
-
-  function setStatus(html, variant = "") {
-    elements.statusBanner.innerHTML = html;
-    elements.statusBanner.className = "status-banner" + (variant ? ` ${variant}` : "");
-  }
-
-  function updateTurnStatus() {
-    if (state.mode === "pvp") {
-      setStatus(`Player <strong>${state.currentTurn}</strong>'s turn`);
-    } else if (state.currentTurn === state.humanSide) {
-      setStatus(`Your turn &mdash; place <strong>${state.humanSide}</strong>`);
-    } else {
-      setStatus(`Computer (<strong>${getAiSide()}</strong>) is thinking...`);
-    }
-    updateTurnIndicators();
-  }
-
-  function renderCell(index, mark) {
-    const cell = elements.cells[index];
-    const row = Math.floor(index / 3) + 1;
-    const col = (index % 3) + 1;
-    cell.innerHTML = "";
-
-    if (mark) {
-      cell.appendChild(createMarkSvg(mark));
-      cell.disabled = true;
-      cell.setAttribute("aria-label", `Row ${row}, Column ${col}, ${mark}`);
-    } else {
-      cell.disabled = false;
-      cell.setAttribute("aria-label", `Row ${row}, Column ${col}, empty`);
-    }
-  }
-
-  function finishGame(result) {
-    state.isGameOver = true;
-    state.isAiThinking = false;
-    elements.cells.forEach((cell) => {
-      cell.disabled = true;
-    });
-
-    if (result) {
-      const { winner, combo } = result;
-      state.scores[winner] += 1;
-      combo.forEach((idx) => elements.cells[idx].classList.add("win-cell"));
-      drawWinLine(combo);
-      playWinSound();
-
-      let msg = `Player <strong>${winner}</strong> wins!`;
-      if (state.mode === "ai") {
-        msg = winner === state.humanSide ? "You win!" : "Computer wins!";
-      }
-      setStatus(msg, winner === "X" ? "win-x" : "win-o");
-    } else {
-      state.scores.draw += 1;
-      playDrawSound();
-      setStatus("It's a draw!", "draw");
-    }
-
-    updateScoreLabels();
-    updateTurnIndicators();
-  }
-
-  function placeMark(index) {
-    if (state.isGameOver || state.board[index] !== null) return;
-
-    const mark = state.currentTurn;
-    state.board[index] = mark;
-    renderCell(index, mark);
-    playMoveSound(mark);
-
-    const winResult = findWinner(state.board);
-    if (winResult) {
-      finishGame(winResult);
-      return;
-    }
-
-    if (getEmptyIndices(state.board).length === 0) {
-      finishGame(null);
-      return;
-    }
-
-    state.currentTurn = mark === "X" ? "O" : "X";
-    updateTurnStatus();
-    maybeTriggerAiTurn();
-  }
-
-  function maybeTriggerAiTurn() {
-    if (state.mode !== "ai" || state.isGameOver) return;
-    if (state.currentTurn !== getAiSide()) return;
-
-    state.isAiThinking = true;
-    state.aiTimerId = window.setTimeout(() => {
-      state.aiTimerId = null;
-      state.isAiThinking = false;
-      const move = chooseAiMove();
-      if (move !== -1) {
-        placeMark(move);
-      }
-    }, 320);
-  }
-
-  function startNewRound() {
-    if (state.aiTimerId !== null) {
-      clearTimeout(state.aiTimerId);
-      state.aiTimerId = null;
-    }
-    state.board = Array(9).fill(null);
-    state.currentTurn = "X";
-    state.isGameOver = false;
-    state.isAiThinking = false;
-
-    clearWinLine();
-    elements.cells.forEach((cell, idx) => {
-      cell.classList.remove("win-cell");
-      renderCell(idx, null);
-    });
-
-    updateScoreLabels();
-    updateTurnStatus();
-    maybeTriggerAiTurn();
-  }
-
-  function resetScores() {
-    state.scores = { X: 0, O: 0, draw: 0 };
-    startNewRound();
-  }
-
-  // Event listeners
-  elements.cells.forEach((cell) => {
-    cell.addEventListener("click", () => {
-      if (state.isAiThinking) return;
-      if (state.mode === "ai" && state.currentTurn !== state.humanSide) return;
-      const index = Number(cell.dataset.index);
-      placeMark(index);
-    });
-  });
-
-  elements.modeBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const nextMode = btn.dataset.mode;
-      if (nextMode === state.mode) return;
-      state.mode = nextMode;
-      elements.modeBtns.forEach((b) => b.classList.toggle("active", b === btn));
-      elements.aiOptions.classList.toggle("hidden", state.mode !== "ai");
-      resetScores();
-    });
-  });
-
-  elements.sideBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const nextSide = btn.dataset.side;
-      if (nextSide === state.humanSide) return;
-      state.humanSide = nextSide;
-      elements.sideBtns.forEach((b) => b.classList.toggle("active", b === btn));
-      resetScores();
-    });
-  });
-
-  elements.difficultySelect.addEventListener("change", (e) => {
-    state.difficulty = e.target.value;
-    startNewRound();
-  });
-
-  elements.soundToggle.addEventListener("click", () => {
-    state.soundEnabled = !state.soundEnabled;
-    elements.soundToggle.setAttribute("aria-pressed", String(state.soundEnabled));
-    elements.soundToggle.title = state.soundEnabled ? "Sound On" : "Sound Off";
-  });
-
-  elements.newRoundBtn.addEventListener("click", startNewRound);
-  elements.resetScoresBtn.addEventListener("click", resetScores);
-
-  // Initialize
-  startNewRound();
-})();
+const WINS = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+const CENTERS = [{x:46,y:46},{x:150,y:46},{x:254,y:46},{x:46,y:150},{x:150,y:150},{x:254,y:150},{x:46,y:254},{x:150,y:254},{x:254,y:254}];
+const $ = (id) => document.getElementById(id);
+const el = { menu:$('menuScreen'), setup:$('setupScreen'), game:$('gameScreen'), board:[...document.querySelectorAll('.cell')], banner:$('statusBanner'), dialog:$('helpDialog') };
+const prefs = readStore('ttt-prefs', {sound:true,theme:'dark',side:'X',difficulty:'impossible',name:'',localNames:['Player 1','Player 2']});
+const scores = readStore('ttt-scores', {ai:{X:0,O:0,draw:0},local:{X:0,O:0,draw:0}});
+const state = {mode:'ai',board:Array(9).fill(null),turn:'X',done:false,thinking:false,side:prefs.side,difficulty:prefs.difficulty, names:['Player 1','Player 2'], scores:null, timer:0, room:null, online:null, unsubscribe:null, presenceRef:null, myUid:null, onlineRound:0, lastMoves:0};
+let audioCtx;
+function readStore(key, fallback){try{return {...fallback,...JSON.parse(localStorage.getItem(key)||'{}')}}catch{return fallback}}
+function saveStore(){localStorage.setItem('ttt-prefs',JSON.stringify({...prefs,side:state.side,difficulty:state.difficulty}));localStorage.setItem('ttt-scores',JSON.stringify(scores))}
+function winner(board){for(const combo of WINS){const [a,b,c]=combo;if(board[a]&&board[a]===board[b]&&board[a]===board[c])return {mark:board[a],combo}}return null}
+function empties(board){return board.map((v,i)=>v===null?i:-1).filter(i=>i>=0)}
+function terminal(board){const win=winner(board);return win?win.mark:board.every(Boolean)?'draw':null}
+function minimax(board, ai, depth=0, max=true, alpha=-Infinity, beta=Infinity){const end=terminal(board);if(end)return end==='draw'?0:end===ai?10-depth:depth-10;let best=max?-Infinity:Infinity;for(const i of empties(board)){board[i]=max?ai:ai==='X'?'O':'X';const n=minimax(board,ai,depth+1,!max,alpha,beta);board[i]=null;if(max){best=Math.max(best,n);alpha=Math.max(alpha,best)}else{best=Math.min(best,n);beta=Math.min(beta,best)}if(beta<=alpha)break}return best}
+function moveForAi(){const open=empties(state.board), ai=state.side==='X'?'O':'X';if(state.difficulty==='easy')return open[Math.floor(Math.random()*open.length)];if(state.difficulty==='medium'&&Math.random()<.5)return open[Math.floor(Math.random()*open.length)];if(state.difficulty==='hard'){for(const i of open){state.board[i]=ai;if(winner(state.board)){state.board[i]=null;return i}state.board[i]=null}const human=state.side;for(const i of open){state.board[i]=human;if(winner(state.board)){state.board[i]=null;return i}state.board[i]=null}if(state.board[4]===null)return 4;const corners=[0,2,6,8].filter(i=>state.board[i]===null);if(corners.length)return corners[Math.floor(Math.random()*corners.length)]}let high=-Infinity,choices=[];for(const i of open){state.board[i]=ai;const v=minimax(state.board,ai);state.board[i]=null;if(v>high){high=v;choices=[i]}else if(v===high)choices.push(i)}return choices[Math.floor(Math.random()*choices.length)]}
+function tone(freq,duration=.08,delay=0){if(!prefs.sound)return;const C=window.AudioContext||window.webkitAudioContext;if(!C)return;audioCtx ||= new C();if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});const osc=audioCtx.createOscillator(),gain=audioCtx.createGain(),t=audioCtx.currentTime+delay;osc.type='triangle';osc.frequency.setValueAtTime(freq,t);gain.gain.setValueAtTime(.07,t);gain.gain.exponentialRampToValueAtTime(.001,t+duration);osc.connect(gain);gain.connect(audioCtx.destination);osc.start(t);osc.stop(t+duration)}
+function playSound(kind,mark){if(kind==='move')tone(mark==='X'?440:340,.07);if(kind==='win'){tone(523,.1);tone(659,.1,.09);tone(784,.18,.18)}if(kind==='draw'){tone(300,.1);tone(260,.14,.1)}}
+function markSvg(mark){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 100 100');svg.setAttribute('aria-hidden','true');svg.classList.add('mark',mark==='X'?'mark-x':'mark-o');if(mark==='X'){for(const p of [['20','20','80','80'],['80','20','20','80']]){const line=document.createElementNS(ns,'line');['x1','y1','x2','y2'].forEach((a,i)=>line.setAttribute(a,p[i]));svg.append(line)}}else{const c=document.createElementNS(ns,'circle');c.setAttribute('cx','50');c.setAttribute('cy','50');c.setAttribute('r','32');svg.append(c)}return svg}
+function render(){el.board.forEach((cell,i)=>{cell.replaceChildren();const mark=state.board[i];cell.disabled=!!mark||state.done||state.thinking||(state.mode==='ai'&&state.turn!==(state.side==='X'?'X':'O'))||(state.mode==='online'&&(!state.room?.guestUid||state.turn!==(state.room.hostUid===state.myUid?'X':'O')));if(mark)cell.append(markSvg(mark));cell.setAttribute('aria-label',`Row ${Math.floor(i/3)+1}, Column ${i%3+1}, ${mark||'empty'}`)});$('scoreX').textContent=state.scores?.X??0;$('scoreO').textContent=state.scores?.O??0;$('scoreDraw').textContent=state.scores?.draw??0;$('cardX').classList.toggle('active-turn',!state.done&&state.turn==='X');$('cardO').classList.toggle('active-turn',!state.done&&state.turn==='O');$('winLine').classList.remove('visible');document.querySelectorAll('.win-cell').forEach(c=>c.classList.remove('win-cell'));
+  $('labelX').textContent=state.mode==='ai'?(state.side==='X'?'You (X)':'CPU (X)'):state.mode==='local'?`${state.names[0]} (X)`:state.room?.names?.X||'Player X';$('labelO').textContent=state.mode==='ai'?(state.side==='O'?'You (O)':'CPU (O)'):state.mode==='local'?`${state.names[1]} (O)`:state.room?.names?.O||'Player O';
+  if(state.done)return;let msg;if(state.mode==='ai')msg=state.thinking?'Computer is thinking…':state.turn===state.side?`Your turn — place ${state.side}`:'Computer is thinking…';else if(state.mode==='local')msg=`${state.names[state.turn==='X'?0:1]}'s turn — ${state.turn}`;else if(!state.room?.guestUid)msg='Waiting for your opponent…';else msg=state.turn===(state.room.hostUid===state.myUid?'X':'O')?'Your turn':`${state.room.names?.[state.turn]||'Opponent'} is thinking…`;el.banner.textContent=msg;
+}
+function drawWin(combo){combo.forEach(i=>el.board[i].classList.add('win-cell'));const line=$('winLine'),a=CENTERS[combo[0]],b=CENTERS[combo[2]],length=Math.hypot(b.x-a.x,b.y-a.y);line.setAttribute('x1',a.x);line.setAttribute('y1',a.y);line.setAttribute('x2',b.x);line.setAttribute('y2',b.y);line.style.strokeDasharray=length;line.style.strokeDashoffset=length;void line.getBoundingClientRect();line.classList.add('visible');line.style.strokeDashoffset='0'}
+function updateStatusEnd(result){state.done=true;state.thinking=false;el.board.forEach(c=>c.disabled=true);if(result){state.scores[result.mark]++;drawWin(result.combo);playSound('win');el.banner.textContent=state.mode==='ai'?(result.mark===state.side?'You win!':'Computer wins!'):`${state.mode==='local'?state.names[result.mark==='X'?0:1]:state.room.names?.[result.mark]||`Player ${result.mark}`} wins!`;el.banner.className=`status-banner ${result.mark==='X'?'win-x':'win-o'}`}else{state.scores.draw++;el.banner.textContent="It's a draw!";el.banner.className='status-banner draw';playSound('draw')}saveStore();render();if(state.mode==='online')syncOnlineScore(result)}
+function doMove(i,fromRemote=false){if(state.done||state.board[i]!==null||!Number.isInteger(i)||i<0||i>8)return false;const mark=state.turn;state.board[i]=mark;playSound('move',mark);render();const win=winner(state.board);if(win){updateStatusEnd(win);return true}if(state.board.every(Boolean)){updateStatusEnd(null);return true}state.turn=mark==='X'?'O':'X';render();if(state.mode==='ai'&&state.turn!==(state.side))aiTurn();return true}
+function aiTurn(){clearTimeout(state.timer);state.thinking=true;render();state.timer=setTimeout(()=>{state.thinking=false;const m=moveForAi();if(m!==undefined)doMove(m)},450)}
+function startRound(keepScores=true){clearTimeout(state.timer);state.board=Array(9).fill(null);state.turn='X';state.done=false;state.thinking=false;el.banner.className='status-banner';$('newRoundBtn').textContent=state.mode==='online'?'NEW ROUND':'NEW ROUND';render();if(state.mode==='ai'&&state.side==='O')aiTurn()}
+function setScreen(screen){for(const s of [el.menu,el.setup,el.game])s.classList.toggle('hidden',s!==screen)}
+function setMode(mode){state.mode=mode;$('aiSetup').classList.toggle('hidden',mode!=='ai');$('localSetup').classList.toggle('hidden',mode!=='local');$('onlineSetup').classList.toggle('hidden',mode!=='online');$('setupTitle').textContent=mode==='ai'?'VS Computer':mode==='local'?'Local Multiplayer':'Online Multiplayer';$('setupEyebrow').textContent=mode==='ai'?'SOLO MODE':mode==='local'?'SAME DEVICE':'PLAY WITH A FRIEND';$('setupDescription').textContent=mode==='ai'?'Pick your side and a challenge level.':mode==='local'?'Add names or jump straight into the match.':'Create a private room or join with a code.';$('onlineError').textContent='';setScreen(el.setup)}
+function beginGame(mode){state.mode=mode;state.scores=scores[mode==='ai'?'ai':'local'];$('modeChip').textContent=mode==='ai'?'VS COMPUTER':mode==='local'?'LOCAL MULTIPLAYER':'ONLINE MULTIPLAYER';$('gameSettings').classList.toggle('hidden',mode!=='ai');$('roomPanel').classList.toggle('hidden',mode!=='online');$('onlineActions').classList.toggle('hidden',mode!=='online');$('resetScoresBtn').classList.toggle('hidden',mode==='online');setScreen(el.game);startRound();}
+function sideSelect(side){state.side=side;prefs.side=side;document.querySelectorAll('[data-side]').forEach(b=>{const active=b.dataset.side===side;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))});$('gameDifficulty').value=state.difficulty;saveStore()}
+function resetScores(){if(state.mode==='online')return;state.scores.X=state.scores.O=state.scores.draw=0;saveStore();startRound()}
+function restorePrefs(){document.body.classList.toggle('light-theme',prefs.theme==='light');$('themeToggle').setAttribute('aria-pressed',String(prefs.theme==='light'));$('soundToggle').setAttribute('aria-pressed',String(prefs.sound));$('difficultySelect').value=prefs.difficulty;$('gameDifficulty').value=prefs.difficulty;$('onlineName').value=prefs.name||'';sideSelect(prefs.side)}
+
+// Firebase is loaded only for online play; local modes remain fully standalone.
+let fb;
+async function firebase(){if(fb)return fb;const cfg=window.TTT_FIREBASE_CONFIG;if(!cfg||!cfg.apiKey||cfg.apiKey.includes('YOUR_'))throw Error('Firebase is not configured yet. Follow the README setup steps.');const app=await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js');const auth=await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js');const db=await import('https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js');const appInstance=app.initializeApp(cfg);const credential=await auth.signInAnonymously(auth.getAuth(appInstance));fb={auth,db,app:appInstance,uid:credential.user.uid,database:db.getDatabase(appInstance)};state.myUid=fb.uid;return fb}
+function codeRandom(){return String(Math.floor(100000+Math.random()*900000))}
+async function createRoom(){const msg=$('onlineError');msg.textContent='';try{const f=await firebase(),name=$('onlineName').value.trim()||'Player X';prefs.name=name;saveStore();let code,created=false;for(let attempt=0;attempt<8&&!created;attempt++){code=codeRandom();const ref=f.db.ref(f.database,`rooms/${code}`);try{await f.db.set(ref,{hostUid:f.uid,guestUid:'',names:{X:name,O:'Waiting'},createdAt:f.db.serverTimestamp(),expiresAt:Date.now()+6*60*60*1000,round:0,scores:{X:0,O:0,draw:0},rematches:{}});created=true}catch{}}if(!created)throw Error('Could not reserve a room. Please try again.');await enterRoom(code);history.replaceState({},'',`${location.pathname}?room=${code}`)}catch(e){msg.textContent=e.message||'Could not create a room.'}}
+async function joinRoom(code){const msg=$('onlineError');msg.textContent='';if(!/^\d{6}$/.test(code)){msg.textContent='Enter a valid six-digit room code.';return}try{const f=await firebase(),name=$('onlineName').value.trim()||'Player O',ref=f.db.ref(f.database,`rooms/${code}`);prefs.name=name;saveStore();const guestRef=f.db.ref(f.database,`rooms/${code}/guestUid`);let claimed=false;try{await f.db.set(guestRef,f.uid);claimed=true}catch{}if(claimed){await f.db.set(f.db.ref(f.database,`rooms/${code}/names/O`),name)}else{let snap;try{snap=await f.db.get(ref)}catch{throw Error('Room not found, full, or expired.')}if(!snap.exists()||snap.val().expiresAt<Date.now())throw Error('Room not found or expired.');if(snap.val().hostUid!==f.uid)throw Error(snap.val().guestUid?'This room is full.':'Could not join this room.')}await enterRoom(code);history.replaceState({},'',`${location.pathname}?room=${code}`)}catch(e){msg.textContent=e.message||'Could not join the room.'}}
+async function enterRoom(code){const f=await firebase();if(state.unsubscribe)state.unsubscribe();state.roomCode=code;state.lastMoves=0;state.onlineRound=-1;const roomRef=f.db.ref(f.database,`rooms/${code}`),statusRef=f.db.ref(f.database,`rooms/${code}/presence/${f.uid}`),presenceRef=f.db.ref(f.database,`rooms/${code}/presence`);state.presenceRef=statusRef;f.db.onValue(f.db.ref(f.database,'.info/connected'),connected=>{if(connected.val()){f.db.onDisconnect(statusRef).remove();f.db.set(statusRef,{online:true,at:f.db.serverTimestamp()})}});f.db.onValue(presenceRef,pres=>{const room=state.room;if(!room)return;const other=room.hostUid===f.uid?room.guestUid:room.hostUid;const values=pres.val()||{};setConnection(!other?'Waiting for opponent':values[other]?'Opponent connected':'Opponent reconnecting…')});state.unsubscribe=f.db.onValue(roomRef,snap=>{if(!snap.exists()){setConnection('Room expired or closed');return}const room=snap.val();state.room=room;const round=Number(room.round||0);if(state.onlineRound!==round){state.onlineRound=round;state.lastMoves=0;state.board=Array(9).fill(null);state.turn='X';state.done=false;el.banner.className='status-banner';$('rematchBtn').textContent='REQUEST REMATCH'}$('roomCodeLabel').textContent=code;$('rematchBtn').disabled=!state.done||room.guestUid==null;const mySide=room.hostUid===f.uid?'X':'O';const entries=Object.entries(room.rounds?.[state.onlineRound]?.moves||{}).sort((a,b)=>Number(a[0])-Number(b[0]));if(entries.length!==state.lastMoves){state.board=Array(9).fill(null);state.turn='X';state.done=false;state.lastMoves=0;for(const [,move] of entries){if(Number.isInteger(move.cell)&&move.cell>=0&&move.cell<9&&state.board[move.cell]===null){state.board[move.cell]=move.mark;state.turn=move.mark==='X'?'O':'X';state.lastMoves++}}const res=winner(state.board);if(res){state.done=true;el.banner.textContent=`${room.names?.[res.mark]||res.mark} wins!`;el.banner.className=`status-banner ${res.mark==='X'?'win-x':'win-o'}`;drawWin(res.combo)}else if(state.board.every(Boolean)){state.done=true;el.banner.textContent="It's a draw!"}else el.banner.className='status-banner';}state.scores=room.scores||{X:0,O:0,draw:0};render();if(!room.guestUid)setConnection('Waiting for opponent');else {f.db.get(presenceRef).then(p=>{const values=p.val()||{},other=mySide==='X'?room.guestUid:room.hostUid;setConnection(values[other]?'Opponent connected':'Opponent reconnecting…')})}});beginGame('online')}
+function setConnection(msg){$('connectionStatus').textContent=msg;$('connectionStatus').classList.toggle('connected',msg==='Opponent connected')}
+async function submitOnlineMove(cell){const f=await firebase(),round=state.onlineRound,code=state.roomCode,mark=state.turn,uid=f.uid,index=state.lastMoves;const move={uid,mark,cell,at:Date.now()};const target=f.db.ref(f.database,`rooms/${code}/rounds/${round}/moves/${index}`);const result=await f.db.runTransaction(target,current=>current===null?move:undefined,{applyLocally:false});if(!result.committed)throw Error('That move could not be saved. Wait for the board to sync.')}
+async function syncOnlineScore(){try{const f=await firebase(),ref=f.db.ref(f.database,`rooms/${state.roomCode}/scores`);await f.db.set(ref,state.scores)}catch(e){console.warn('Online score update failed',e)}}
+async function requestRematch(){try{const f=await firebase(),base=`rooms/${state.roomCode}`,uid=f.uid;await f.db.set(f.db.ref(f.database,`${base}/rematches/${state.onlineRound}/${uid}`),true);const room=(await f.db.get(f.db.ref(f.database,base))).val(),players=[room.hostUid,room.guestUid];if(players.every(id=>room.rematches?.[state.onlineRound]?.[id])){const tx=await f.db.runTransaction(f.db.ref(f.database,`${base}/round`),n=>Number(n||0)===state.onlineRound?state.onlineRound+1:undefined,{applyLocally:false});if(tx.committed){state.onlineRound++;state.lastMoves=0;startRound()}}else{$('rematchBtn').textContent='REMATCH REQUESTED'}}catch(e){setConnection(e.message)}}
+async function leaveRoom(){try{if(fb&&state.roomCode){await fb.db.remove(fb.db.ref(fb.database,`rooms/${state.roomCode}/presence/${fb.uid}`));if(state.room?.hostUid===fb.uid&&state.room?.guestUid==null)await fb.db.remove(fb.db.ref(fb.database,`rooms/${state.roomCode}`))}}catch{}if(state.unsubscribe){state.unsubscribe();state.unsubscribe=null}state.room=null;state.roomCode=null;state.lastMoves=0;history.replaceState({},'',location.pathname);setScreen(el.menu)}
+async function copyInvite(){try{await navigator.clipboard.writeText(`${location.origin}${location.pathname}?room=${state.roomCode}`);$('copyInviteBtn').textContent='LINK COPIED'}catch{$('copyInviteBtn').textContent=`CODE ${state.roomCode}`}}
+
+document.querySelectorAll('[data-open-mode]').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.openMode)));
+$('setupBack').addEventListener('click',()=>setScreen(el.menu));$('homeBtn').addEventListener('click',()=>state.room?leaveRoom():setScreen(el.menu));$('gameBack').addEventListener('click',()=>state.room?leaveRoom():setScreen(el.menu));$('startAiBtn').addEventListener('click',()=>{state.difficulty=$('difficultySelect').value;prefs.difficulty=state.difficulty;state.scores=scores.ai;beginGame('ai');saveStore()});$('startLocalBtn').addEventListener('click',()=>{state.names=[$('playerOneName').value.trim()||'Player 1',$('playerTwoName').value.trim()||'Player 2'];prefs.localNames=state.names;state.scores=scores.local;beginGame('local');saveStore()});$('createRoomBtn').addEventListener('click',createRoom);$('joinRoomBtn').addEventListener('click',()=>joinRoom($('roomCodeInput').value.trim()));$('roomCodeInput').addEventListener('input',e=>e.target.value=e.target.value.replace(/\D/g,'').slice(0,6));document.querySelectorAll('[data-side]').forEach(b=>b.addEventListener('click',()=>sideSelect(b.dataset.side)));$('gameDifficulty').addEventListener('change',e=>{state.difficulty=e.target.value;prefs.difficulty=state.difficulty;saveStore();startRound()});$('difficultySelect').addEventListener('change',e=>{state.difficulty=e.target.value;prefs.difficulty=state.difficulty;saveStore()});el.board.forEach(c=>c.addEventListener('click',async()=>{const i=Number(c.dataset.index);if(state.mode==='online'){if(state.done||!state.room?.guestUid||state.turn!==(state.room.hostUid===state.myUid?'X':'O'))return;try{await submitOnlineMove(i)}catch(e){setConnection(e.message)}return}if(state.mode==='ai'&&state.turn!==state.side)return;doMove(i)}));$('newRoundBtn').addEventListener('click',()=>{if(state.mode==='online')return;startRound()});$('resetScoresBtn').addEventListener('click',resetScores);$('rematchBtn').addEventListener('click',requestRematch);$('leaveRoomBtn').addEventListener('click',leaveRoom);$('copyInviteBtn').addEventListener('click',copyInvite);$('soundToggle').addEventListener('click',()=>{prefs.sound=!prefs.sound;$('soundToggle').setAttribute('aria-pressed',String(prefs.sound));saveStore()});$('themeToggle').addEventListener('click',()=>{prefs.theme=prefs.theme==='light'?'dark':'light';document.body.classList.toggle('light-theme',prefs.theme==='light');$('themeToggle').setAttribute('aria-pressed',String(prefs.theme==='light'));saveStore()});$('fullscreenBtn').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{}});$('helpBtn').addEventListener('click',()=>el.dialog.showModal());document.querySelectorAll('[data-close-dialog]').forEach(b=>b.addEventListener('click',()=>el.dialog.close()));document.addEventListener('keydown',e=>{if(e.key==='Escape'&&el.dialog.open)el.dialog.close();if(el.game.classList.contains('hidden')||el.menu.classList.contains('hidden')===false)return;const keys={'1':0,'2':1,'3':2,'4':3,'5':4,'6':5,'7':6,'8':7,'9':8};if(Object.hasOwn(keys,e.key)){const cell=el.board[keys[e.key]];if(!cell.disabled)cell.click()}});
+restorePrefs();$('playerOneName').value=prefs.localNames?.[0]||'';$('playerTwoName').value=prefs.localNames?.[1]||'';if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});const invite=new URLSearchParams(location.search).get('room');if(invite){setMode('online');$('roomCodeInput').value=invite;joinRoom(invite)}

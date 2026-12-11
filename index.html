@@ -1,102 +1,87 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tic Tac Toe</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="A free Tic Tac Toe arcade: challenge the computer, play locally, or invite a friend online." />
+  <title>Tic Tac Toe — Play</title>
+  <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <main class="app">
+  <main class="app platform" id="app">
     <header class="header">
-      <div class="title-group">
-        <h1>Tic Tac Toe</h1>
-        <p class="subtitle">Classic 3&times;3 strategy game</p>
-      </div>
+      <button class="brand-button" id="homeBtn" type="button" aria-label="Return to main menu"><span class="brand-mark">XO</span><span class="title-group"><strong>TIC TAC TOE</strong><small>THE CLASSIC ARCADE</small></span></button>
       <div class="header-actions">
-        <button id="soundToggle" class="icon-btn" type="button" aria-label="Toggle sound effects" aria-pressed="true" title="Sound On">
-          <svg class="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
-          </svg>
-          <svg class="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <line x1="23" y1="9" x2="17" y2="15"></line>
-            <line x1="17" y1="9" x2="23" y2="15"></line>
-          </svg>
-        </button>
+        <button id="helpBtn" class="icon-btn" type="button" aria-label="Game instructions" title="Instructions">?</button>
+        <button id="soundToggle" class="icon-btn" type="button" aria-label="Toggle sound effects" aria-pressed="true" title="Sound On"><span class="sound-label">♫</span></button>
+        <button id="themeToggle" class="icon-btn" type="button" aria-label="Toggle light theme" aria-pressed="false" title="Switch theme">◐</button>
+        <button id="fullscreenBtn" class="icon-btn" type="button" aria-label="Enter fullscreen" title="Fullscreen">⛶</button>
       </div>
     </header>
 
-    <section class="controls" aria-label="Game settings">
-      <div class="segmented" role="group" aria-label="Game mode">
-        <button class="seg-btn active" type="button" data-mode="ai">vs Computer</button>
-        <button class="seg-btn" type="button" data-mode="pvp">2 Players</button>
+    <section id="menuScreen" class="screen menu-screen" aria-labelledby="menuTitle">
+      <div class="hero"><p class="eyebrow">READY WHEN YOU ARE</p><h1 id="menuTitle">Make your<br /><span>next move.</span></h1><p class="hero-copy">A little strategy goes a long way. Pick your game and play.</p></div>
+      <div class="mode-grid">
+        <button class="mode-card" type="button" data-open-mode="ai"><span class="mode-icon icon-ai">✦</span><span class="mode-title">VS COMPUTER</span><span class="mode-copy">Four difficulty levels. One clever opponent.</span><span class="mode-cta">PLAY SOLO <b>↗</b></span></button>
+        <button class="mode-card" type="button" data-open-mode="local"><span class="mode-icon icon-local">⌘</span><span class="mode-title">LOCAL MULTIPLAYER</span><span class="mode-copy">Pass the device and settle it on the board.</span><span class="mode-cta">PLAY TOGETHER <b>↗</b></span></button>
+        <button class="mode-card" type="button" data-open-mode="online"><span class="mode-icon icon-online">◎</span><span class="mode-title">ONLINE MULTIPLAYER</span><span class="mode-copy">Create a private room and invite a friend.</span><span class="mode-cta">PLAY ONLINE <b>↗</b></span></button>
       </div>
+      <footer class="menu-footer"><span>FREE TO PLAY · NO ACCOUNT NEEDED</span><span>THINK AHEAD. HAVE FUN.</span></footer>
+    </section>
 
-      <div id="aiOptions" class="ai-options">
-        <label class="select-wrap">
-          <span class="label-text">Difficulty</span>
-          <select id="difficultySelect" aria-label="AI Difficulty">
-            <option value="easy">Easy</option>
-            <option value="medium">Medium</option>
-            <option value="hard" selected>Unbeatable</option>
-          </select>
-        </label>
+    <section id="setupScreen" class="screen setup-screen hidden" aria-labelledby="setupTitle">
+      <button class="back-link" id="setupBack" type="button">← MAIN MENU</button>
+      <div class="setup-heading"><p class="eyebrow" id="setupEyebrow">SOLO MODE</p><h1 id="setupTitle">VS Computer</h1><p id="setupDescription">Pick your side and a challenge level.</p></div>
+      <div id="aiSetup" class="setup-panel">
+        <label class="field-label" for="difficultySelect">DIFFICULTY</label>
+        <select id="difficultySelect" class="input-field"><option value="easy">Easy <span>— random moves</span></option><option value="medium">Medium — balanced play</option><option value="hard">Hard — tactical play</option><option value="impossible">Impossible — unbeatable</option></select>
+        <span class="field-label">PLAY AS</span>
+        <div class="mini-segmented" role="group" aria-label="Choose your mark"><button class="mini-btn active" type="button" data-side="X" aria-pressed="true">X</button><button class="mini-btn" type="button" data-side="O" aria-pressed="false">O</button></div>
+        <button class="btn btn-primary wide" id="startAiBtn" type="button">START MATCH <span>→</span></button>
+      </div>
+      <div id="localSetup" class="setup-panel hidden">
+        <label class="field-label" for="playerOneName">PLAYER 1 · X</label><input class="input-field" id="playerOneName" maxlength="18" placeholder="Player 1" autocomplete="off" />
+        <label class="field-label" for="playerTwoName">PLAYER 2 · O</label><input class="input-field" id="playerTwoName" maxlength="18" placeholder="Player 2" autocomplete="off" />
+        <button class="btn btn-primary wide" id="startLocalBtn" type="button">START MATCH <span>→</span></button>
+      </div>
+      <div id="onlineSetup" class="setup-panel hidden">
+        <p class="online-note" id="firebaseNotice">Connect Firebase to enable private online rooms. Local games work without it.</p>
+        <label class="field-label" for="onlineName">YOUR NAME</label><input class="input-field" id="onlineName" maxlength="18" placeholder="Player" autocomplete="off" />
+        <button class="btn btn-primary wide" id="createRoomBtn" type="button">CREATE PRIVATE ROOM <span>→</span></button>
+        <div class="divider"><span>OR JOIN A ROOM</span></div>
+        <label class="field-label" for="roomCodeInput">SIX-DIGIT ROOM CODE</label><input class="input-field code-input" id="roomCodeInput" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="000000" autocomplete="one-time-code" />
+        <button class="btn btn-secondary wide" id="joinRoomBtn" type="button">JOIN WITH CODE <span>→</span></button>
+        <p class="form-error" id="onlineError" role="alert"></p>
+      </div>
+    </section>
 
-        <div class="side-picker" role="group" aria-label="Choose your mark">
-          <span class="label-text">Play as</span>
-          <div class="mini-segmented">
-            <button class="mini-btn active" type="button" data-side="X">X</button>
-            <button class="mini-btn" type="button" data-side="O">O</button>
-          </div>
+    <section id="gameScreen" class="screen game-screen hidden" aria-label="Game">
+      <div class="game-topline"><button class="back-link" id="gameBack" type="button">← MAIN MENU</button><span class="mode-chip" id="modeChip">VS COMPUTER</span></div>
+      <div id="roomPanel" class="room-panel hidden"><div><span class="field-label">PRIVATE ROOM</span><strong id="roomCodeLabel">------</strong><span id="connectionStatus" class="connection-status">Connecting…</span></div><button class="btn btn-secondary" id="copyInviteBtn" type="button">COPY INVITE LINK</button></div>
+      <div class="scoreboard" aria-label="Scoreboard">
+        <div class="score-card score-x" id="cardX"><span class="score-label" id="labelX">You (X)</span><span class="score-value" id="scoreX">0</span></div>
+        <div class="score-card score-draw" id="cardDraw"><span class="score-label">DRAWS</span><span class="score-value" id="scoreDraw">0</span></div>
+        <div class="score-card score-o" id="cardO"><span class="score-label" id="labelO">CPU (O)</span><span class="score-value" id="scoreO">0</span></div>
+      </div>
+      <div id="statusBanner" class="status-banner" role="status" aria-live="polite">Your turn — place X</div>
+      <section class="board-stage" aria-label="Tic Tac Toe game board">
+        <div id="board" class="board" role="grid" aria-label="Tic Tac Toe board">
+          <button class="cell" type="button" data-index="0" aria-label="Row 1, Column 1, empty"></button><button class="cell" type="button" data-index="1" aria-label="Row 1, Column 2, empty"></button><button class="cell" type="button" data-index="2" aria-label="Row 1, Column 3, empty"></button>
+          <button class="cell" type="button" data-index="3" aria-label="Row 2, Column 1, empty"></button><button class="cell" type="button" data-index="4" aria-label="Row 2, Column 2, empty"></button><button class="cell" type="button" data-index="5" aria-label="Row 2, Column 3, empty"></button>
+          <button class="cell" type="button" data-index="6" aria-label="Row 3, Column 1, empty"></button><button class="cell" type="button" data-index="7" aria-label="Row 3, Column 2, empty"></button><button class="cell" type="button" data-index="8" aria-label="Row 3, Column 3, empty"></button>
         </div>
-      </div>
+        <svg id="winLineSvg" class="win-line-svg" viewBox="0 0 300 300" aria-hidden="true"><line id="winLine" x1="0" y1="0" x2="0" y2="0" /></svg>
+      </section>
+      <div id="gameSettings" class="in-game-settings"><label class="field-label" for="gameDifficulty">DIFFICULTY</label><select id="gameDifficulty" class="input-field compact"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option><option value="impossible">Impossible</option></select><span class="field-label side-label">PLAY AS</span><div class="mini-segmented"><button class="mini-btn active" type="button" data-side="X" aria-pressed="true">X</button><button class="mini-btn" type="button" data-side="O" aria-pressed="false">O</button></div></div>
+      <div class="footer-actions"><button id="newRoundBtn" class="btn btn-primary" type="button">NEW ROUND</button><button id="resetScoresBtn" class="btn btn-secondary" type="button">RESET SCORES</button></div>
+      <div id="onlineActions" class="online-actions hidden"><button class="btn btn-secondary" id="rematchBtn" type="button" disabled>REQUEST REMATCH</button><button class="btn btn-secondary" id="leaveRoomBtn" type="button">LEAVE ROOM</button></div>
     </section>
 
-    <section class="scoreboard" aria-label="Scoreboard">
-      <div class="score-card score-x" id="cardX">
-        <span class="score-label" id="labelX">You (X)</span>
-        <span class="score-value" id="scoreX">0</span>
-      </div>
-      <div class="score-card score-draw" id="cardDraw">
-        <span class="score-label">Draws</span>
-        <span class="score-value" id="scoreDraw">0</span>
-      </div>
-      <div class="score-card score-o" id="cardO">
-        <span class="score-label" id="labelO">CPU (O)</span>
-        <span class="score-value" id="scoreO">0</span>
-      </div>
-    </section>
-
-    <div id="statusBanner" class="status-banner" role="status" aria-live="polite">
-      Your turn &mdash; place <strong>X</strong>
-    </div>
-
-    <section class="board-stage">
-      <div id="board" class="board" role="grid" aria-label="Tic Tac Toe board">
-        <button class="cell" type="button" data-index="0" aria-label="Row 1, Column 1, empty"></button>
-        <button class="cell" type="button" data-index="1" aria-label="Row 1, Column 2, empty"></button>
-        <button class="cell" type="button" data-index="2" aria-label="Row 1, Column 3, empty"></button>
-        <button class="cell" type="button" data-index="3" aria-label="Row 2, Column 1, empty"></button>
-        <button class="cell" type="button" data-index="4" aria-label="Row 2, Column 2, empty"></button>
-        <button class="cell" type="button" data-index="5" aria-label="Row 2, Column 3, empty"></button>
-        <button class="cell" type="button" data-index="6" aria-label="Row 3, Column 1, empty"></button>
-        <button class="cell" type="button" data-index="7" aria-label="Row 3, Column 2, empty"></button>
-        <button class="cell" type="button" data-index="8" aria-label="Row 3, Column 3, empty"></button>
-      </div>
-      <svg id="winLineSvg" class="win-line-svg" viewBox="0 0 300 300" aria-hidden="true">
-        <line id="winLine" x1="0" y1="0" x2="0" y2="0" />
-      </svg>
-    </section>
-
-    <footer class="footer-actions">
-      <button id="newRoundBtn" class="btn btn-primary" type="button">New Round</button>
-      <button id="resetScoresBtn" class="btn btn-secondary" type="button">Reset Scores</button>
-    </footer>
+    <dialog id="helpDialog" class="dialog"><button class="dialog-close" type="button" data-close-dialog aria-label="Close">×</button><p class="eyebrow">HOW TO PLAY</p><h2>Three in a row.</h2><p>Take turns placing X and O in an empty square. The first player to line up three marks horizontally, vertically, or diagonally wins. If the board fills first, it is a draw.</p><p>VS Computer offers four challenge levels. Local Multiplayer passes the same board between two players. Online Multiplayer uses a private Firebase room; share its code or invite link with one friend.</p><button class="btn btn-primary wide" type="button" data-close-dialog>GOT IT</button></dialog>
   </main>
-
+  <script src="firebase-config.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
